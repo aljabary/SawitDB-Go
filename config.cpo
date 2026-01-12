@@ -1,0 +1,3 @@
+CDC_ADAPTER=cpo
+CDC_FILE_PATH=examples/logs/sawit.cpo
+LOG_PATH=examples/logs/sawit.log

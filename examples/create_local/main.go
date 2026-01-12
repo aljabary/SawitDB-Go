@@ -4,21 +4,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
-	"os"
-	"path/filepath"
+
+	"github.com/WowoEngine/SawitDB-Go/internal/app"
 	"github.com/WowoEngine/SawitDB-Go/internal/engine"
 )
 
 func main() {
-	dbPath := "example.sawit"
-	if _, err := os.Stat(dbPath); err == nil {
-		os.Remove(dbPath)
-	}
 
-	// Create absolute path to avoid directory confusion
-	absPath, _ := filepath.Abs(dbPath)
-
-	db, err := engine.NewSawitDB(absPath)
+	db, err := app.Bootstrap()
 	if err != nil {
 		log.Fatalf("Failed to create DB: %v", err)
 	}

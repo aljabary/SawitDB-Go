@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/WowoEngine/SawitDB-Go/internal/engine"
+	"github.com/WowoEngine/SawitDB-Go/internal/entity"
 )
 
 type Config struct {
@@ -23,6 +24,8 @@ type Config struct {
 	QueryTimeout   time.Duration
 	LogLevel       string
 	Auth           map[string]string
+	Event          engine.DBEvent
+	Options        entity.EngineOption
 }
 
 type SawitServer struct {
@@ -223,7 +226,7 @@ func (s *SawitServer) getOrCreateDatabase(name string) (*engine.SawitDB, error) 
 	}
 
 	dbPath := filepath.Join(s.Config.DataDir, name+".sawit")
-	db, err := engine.NewSawitDB(dbPath)
+	db, err := engine.NewSawitDB(dbPath, s.Config.Event, &s.Config.Options)
 	if err != nil {
 		return nil, err
 	}

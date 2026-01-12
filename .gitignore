@@ -33,7 +33,7 @@ go.work.sum
 
 # env file
 .env
-
+./examples/logs/*.cpo
 # Editor/IDE
 # .idea/
 # .vscode/

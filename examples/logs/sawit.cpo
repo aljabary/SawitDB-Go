@@ -1,0 +1,16 @@
+LAHAN sawit
+TANAM KE sawit (id, bibit, umur) BIBIT (101, 'Dura', 2)
+TANAM KE sawit (id, bibit, umur) BIBIT (102, 'Tenera', 5)
+TANAM KE sawit (id, bibit, umur) BIBIT (103, 'Pisifera', 1)
+PANEN * DARI sawit DIMANA id='103'
+PUPUK sawit DENGAN bibit='Dura' DIMANA id='103'
+GUSUR DARI sawit DIMANA id='103'
+BAKAR LAHAN sawit
+LAHAN sawit
+TANAM KE sawit (id, bibit, umur) BIBIT (101, 'Dura', 2)
+TANAM KE sawit (id, bibit, umur) BIBIT (102, 'Tenera', 5)
+TANAM KE sawit (id, bibit, umur) BIBIT (103, 'Pisifera', 1)
+PANEN * DARI sawit DIMANA id='103'
+PUPUK sawit DENGAN bibit='Dura' DIMANA id='103'
+GUSUR DARI sawit DIMANA id='103'
+BAKAR LAHAN sawit

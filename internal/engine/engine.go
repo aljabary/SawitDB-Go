@@ -7,20 +7,25 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"sort"
+	"strings"
+
+	"github.com/WowoEngine/SawitDB-Go/internal/entity"
 	"github.com/WowoEngine/SawitDB-Go/internal/index"
 	"github.com/WowoEngine/SawitDB-Go/internal/parser"
 	"github.com/WowoEngine/SawitDB-Go/internal/storage"
-	"sort"
-	"strings"
 )
 
 type SawitDB struct {
 	Pager   *storage.Pager
 	Indexes map[string]*index.BTreeIndex
 	Parser  *parser.QueryParser
+	query   string
+	event   DBEvent
+	isEvent bool
 }
 
-func NewSawitDB(filePath string) (*SawitDB, error) {
+func NewSawitDB(filePath string, event DBEvent, options *entity.EngineOption) (*SawitDB, error) {
 	pager, err := storage.NewPager(filePath)
 	if err != nil {
 		return nil, err
@@ -29,6 +34,8 @@ func NewSawitDB(filePath string) (*SawitDB, error) {
 		Pager:   pager,
 		Indexes: make(map[string]*index.BTreeIndex),
 		Parser:  parser.NewQueryParser(),
+		event:   event,
+		isEvent: options.IsEvent,
 	}, nil
 }
 
@@ -38,6 +45,7 @@ func (db *SawitDB) Close() error {
 
 func (db *SawitDB) Query(queryString string, params map[string]interface{}) (interface{}, error) {
 	cmd := db.Parser.Parse(queryString, params)
+	db.query = queryString
 
 	if cmd.Type == "EMPTY" {
 		return "", nil
@@ -60,9 +68,9 @@ func (db *SawitDB) Query(queryString string, params map[string]interface{}) (int
 	case "SHOW_INDEXES":
 		return db.showIndexes(cmd.Table)
 	case "INSERT":
-		return db.insert(cmd.Table, cmd.Data)
+		return db.insert(cmd.Table, cmd.Data, true)
 	case "SELECT":
-		rows, err := db._select(cmd.Table, cmd.Criteria, cmd.Sort, cmd.Limit, cmd.Offset)
+		rows, err := db._select(cmd.Table, cmd.Criteria, cmd.Sort, cmd.Limit, cmd.Offset, true)
 		if err != nil {
 			return nil, err
 		}
@@ -92,7 +100,7 @@ func (db *SawitDB) Query(queryString string, params map[string]interface{}) (int
 		return projected, nil
 
 	case "DELETE":
-		return db.delete(cmd.Table, cmd.Criteria)
+		return db.delete(cmd.Table, cmd.Criteria, true)
 	case "UPDATE":
 		return db.update(cmd.Table, cmd.Updates, cmd.Criteria)
 	case "DROP_TABLE":
@@ -204,6 +212,7 @@ func (db *SawitDB) createTable(name string) (string, error) {
 		return "", err
 	}
 
+	db.event.OnTableCreated(name, int(numTables+1), db.query)
 	return fmt.Sprintf("Kebun '%s' telah dibuka.", name), nil
 }
 
@@ -239,7 +248,7 @@ func (db *SawitDB) dropTable(name string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-
+	db.event.OnTableDropped(name, int(numTables+1), db.query)
 	return fmt.Sprintf("Kebun '%s' telah dibakar (Drop).", name), nil
 }
 
@@ -260,7 +269,11 @@ func (db *SawitDB) updateTableLastPage(name string, newLastPageId uint32) error 
 	return db.Pager.WritePage(0, p0)
 }
 
-func (db *SawitDB) insert(table string, data map[string]interface{}) (string, error) {
+/**
+* this function is called recrusively
+* so I add sendEvent as param in order to inform the function should trigger event or not
+ */
+func (db *SawitDB) insert(table string, data map[string]interface{}, sendEvent bool) (string, error) {
 	if len(data) == 0 {
 		return "", errors.New("Data kosong")
 	}
@@ -323,7 +336,9 @@ func (db *SawitDB) insert(table string, data map[string]interface{}) (string, er
 
 	// Indexes
 	db.updateIndexes(table, data)
-
+	if sendEvent {
+		db.event.OnTableInserted(table, data, db.query)
+	}
 	return "Bibit tertanam.", nil
 }
 
@@ -470,7 +485,11 @@ func toFloat(i interface{}) (float64, bool) {
 	}
 }
 
-func (db *SawitDB) _select(table string, criteria *parser.Criteria, sortOpt *parser.Sort, limit, offset *int) ([]map[string]interface{}, error) {
+/**
+* this function is called recrusively
+* so I add sendEvent as param in order to inform the function should trigger event or not
+ */
+func (db *SawitDB) _select(table string, criteria *parser.Criteria, sortOpt *parser.Sort, limit, offset *int, sendEvent bool) ([]map[string]interface{}, error) {
 	entry, err := db.findTableEntry(table)
 	if err != nil {
 		return nil, err
@@ -552,6 +571,9 @@ func (db *SawitDB) _select(table string, criteria *parser.Criteria, sortOpt *par
 	if endIndex > len(results) {
 		endIndex = len(results)
 	}
+	if sendEvent {
+		db.event.OnTableSelected(table, results[startIndex:endIndex], db.query)
+	}
 
 	return results[startIndex:endIndex], nil
 }
@@ -587,13 +609,22 @@ func (db *SawitDB) scanTable(entry *TableEntry, criteria *parser.Criteria) ([]ma
 	return results, nil
 }
 
-func (db *SawitDB) delete(table string, criteria *parser.Criteria) (string, error) {
+/**
+* this function is called recrusively
+* so I add sendEvent as param in order to inform the function should trigger event or not
+ */
+func (db *SawitDB) delete(table string, criteria *parser.Criteria, sendEvent bool) (string, error) {
 	entry, err := db.findTableEntry(table)
 	if err != nil {
 		return "", err
 	}
 	if entry == nil {
 		return "", fmt.Errorf("Kebun '%s' tidak ditemukan.", table)
+	}
+	var dataDeleted []map[string]interface{}
+	if sendEvent {
+		recordDeleted, _ := db._select(table, criteria, nil, nil, nil, false)
+		dataDeleted = recordDeleted
 	}
 
 	currentPageId := entry.StartPage
@@ -656,12 +687,14 @@ func (db *SawitDB) delete(table string, criteria *parser.Criteria) (string, erro
 		}
 		currentPageId = binary.LittleEndian.Uint32(pData[0:])
 	}
-
+	if sendEvent {
+		db.event.OnTableDeleted(table, dataDeleted, db.query)
+	}
 	return fmt.Sprintf("Berhasil menggusur %d bibit.", deletedCount), nil
 }
 
 func (db *SawitDB) update(table string, updates map[string]interface{}, criteria *parser.Criteria) (string, error) {
-	records, err := db._select(table, criteria, nil, nil, nil)
+	records, err := db._select(table, criteria, nil, nil, nil, false) // dont send event
 	if err != nil {
 		return "", err
 	}
@@ -670,16 +703,17 @@ func (db *SawitDB) update(table string, updates map[string]interface{}, criteria
 	}
 
 	// Inefficient: Delete then Insert
-	db.delete(table, criteria)
+	db.delete(table, criteria, false) // dont sent event
 
 	count := 0
 	for _, rec := range records {
 		for k, v := range updates {
 			rec[k] = v
 		}
-		db.insert(table, rec)
+		db.insert(table, rec, false) // don't send event
 		count++
 	}
+	db.event.OnTableUpdated(table, records, db.query)
 	return fmt.Sprintf("Berhasil memupuk %d bibit.", count), nil
 }
 
@@ -702,7 +736,7 @@ func (db *SawitDB) createIndex(table string, field string) (string, error) {
 	index.KeyField = field
 
 	// Build
-	records, _ := db._select(table, nil, nil, nil, nil) // All
+	records, _ := db._select(table, nil, nil, nil, nil, false) // All
 	for _, rec := range records {
 		if val, ok := rec[field]; ok {
 			index.Insert(val, rec)
@@ -734,7 +768,7 @@ func (db *SawitDB) showIndexes(table string) (interface{}, error) {
 }
 
 func (db *SawitDB) aggregate(table string, fn string, field string, criteria *parser.Criteria, groupBy string) (interface{}, error) {
-	records, err := db._select(table, criteria, nil, nil, nil)
+	records, err := db._select(table, criteria, nil, nil, nil, false)
 	if err != nil {
 		return nil, err
 	}
